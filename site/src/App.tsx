@@ -1,10 +1,11 @@
 import { useState, useEffect } from 'react';
-import { MapContainer, TileLayer, Marker, Tooltip } from 'react-leaflet';
+import { MapContainer, TileLayer, Marker, Popup, Tooltip } from 'react-leaflet';
 import L from 'leaflet';
 import 'leaflet/dist/leaflet.css';
 
 interface FireIncident {
   fire_name: string;
+  fire_number?: string;
   latitude: number;
   longitude: number;
   area: number;
@@ -55,9 +56,23 @@ interface StatusCardProps {
   numFireIncidents: number;
   formattedFireArea: string;
   fetchDate: string;
+  error: boolean;
 }
 
-function StatusCard({ numFireIncidents, formattedFireArea, fetchDate }: StatusCardProps) {
+function StatusCard({ numFireIncidents, formattedFireArea, fetchDate, error }: StatusCardProps) {
+  if (error) {
+    return (
+      <div className="rounded-lg p-6 text-center bg-gray-700">
+        <div className="text-2xl md:text-3xl font-bold text-white mb-2">
+          Status Unavailable
+        </div>
+        <div className="text-lg text-white/90">
+          Unable to load current Texas wildland fire data. Please try refreshing in a moment.
+        </div>
+      </div>
+    );
+  }
+
   const hasFires = numFireIncidents > 0;
 
   return (
@@ -108,12 +123,15 @@ function FireTable({ incidents }: FireTableProps) {
           </thead>
           <tbody>
             {incidents.map((incident, index) => (
-              <tr key={index} className="border-b border-gray-100 hover:bg-gray-50">
+              <tr
+                key={incident.fire_number || `${incident.fire_name}-${index}`}
+                className="border-b border-gray-100 hover:bg-gray-50"
+              >
                 <td className="py-2 pr-4 text-gray-900">{incident.fire_name}</td>
                 <td className="py-2 pr-4 text-orange-600 font-medium text-right">
-                  {incident.area.toLocaleString()}
+                  {(incident.area ?? 0).toLocaleString()}
                 </td>
-                <td className="py-2 text-gray-500 text-sm">{incident.report_date}</td>
+                <td className="py-2 text-gray-500 text-sm">{incident.report_date || 'N/A'}</td>
               </tr>
             ))}
           </tbody>
@@ -129,6 +147,7 @@ function App() {
   const [formattedFireArea, setFormattedFireArea] = useState<string>('');
   const [fetchDate, setFetchDate] = useState<string>('');
   const [loading, setLoading] = useState<boolean>(true);
+  const [error, setError] = useState<boolean>(false);
 
   useEffect(() => {
     const fetchData = async () => {
@@ -138,18 +157,27 @@ function App() {
           headers: { 'Content-Type': 'application/json' }
         });
 
+        if (!response.ok) {
+          throw new Error(`HTTP error ${response.status}`);
+        }
+
         const res: ApiResponse = await response.json();
-        const incidents: FireIncident[] = res.num_fire_incidents > 0
-          ? JSON.parse(res.fire_incidents).filter((i: FireIncident) => Boolean(i.fire_name))
+        const parsed: FireIncident[] = res.num_fire_incidents > 0
+          ? JSON.parse(res.fire_incidents)
           : [];
+        const incidents = parsed
+          .filter((i) => Boolean(i.fire_name) && Number.isFinite(Number(i.latitude)) && Number.isFinite(Number(i.longitude)))
+          .sort((a, b) => (b.area ?? 0) - (a.area ?? 0));
 
         setFireIncidents(incidents);
         setNumFireIncidents(res.num_fire_incidents);
         setFormattedFireArea(res.formatted_fire_area);
         setFetchDate(res.fetch_date);
+        setError(false);
         setLoading(false);
-      } catch (error) {
-        console.error('Error fetching fire data:', error);
+      } catch (err) {
+        console.error('Error fetching fire data:', err);
+        setError(true);
         setLoading(false);
       }
     };
@@ -171,6 +199,7 @@ function App() {
               numFireIncidents={numFireIncidents}
               formattedFireArea={formattedFireArea}
               fetchDate={fetchDate}
+              error={error}
             />
           )}
         </div>
@@ -190,26 +219,32 @@ function App() {
                 tileSize={512}
                 zoomOffset={-1}
               />
-              {fireIncidents.map((incident, index) => (
-                <Marker
-                  key={index}
-                  position={[incident.latitude, incident.longitude]}
-                  icon={flameIcon}
-                >
-                  <Tooltip>
-                    {incident.fire_name}<br />
-                    {incident.area.toLocaleString()} acres burned<br />
+              {fireIncidents.map((incident, index) => {
+                const details = (
+                  <>
+                    <strong>{incident.fire_name}</strong><br />
+                    {(incident.area ?? 0).toLocaleString()} acres burned<br />
                     {incident.report_date}
-                  </Tooltip>
-                </Marker>
-              ))}
+                  </>
+                );
+                return (
+                  <Marker
+                    key={incident.fire_number || `${incident.fire_name}-${index}`}
+                    position={[Number(incident.latitude), Number(incident.longitude)]}
+                    icon={flameIcon}
+                  >
+                    <Tooltip>{details}</Tooltip>
+                    <Popup>{details}</Popup>
+                  </Marker>
+                );
+              })}
             </MapContainer>
           </div>
         </div>
 
         {/* Fire Table Section */}
         <div className="px-4 md:px-12 lg:px-28">
-          {!loading && <FireTable incidents={fireIncidents} />}
+          {!loading && !error && <FireTable incidents={fireIncidents} />}
         </div>
 
         {/* Footer */}
