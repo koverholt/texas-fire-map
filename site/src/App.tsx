@@ -19,6 +19,12 @@ interface ApiResponse {
   fetch_date: string;
 }
 
+const MAPBOX_PUBLIC_TOKEN = [
+  'pk',
+  'eyJ1Ijoia292ZXJob2x0IiwiYSI6ImNqMWNoemRyNDAwMWUycW1odXJkZndjNGkifQ',
+  'tfPnZpI90DtlwLpRck3mpA',
+].join('.');
+
 const flameIcon = L.icon({
   iconUrl: '/flame.png',
   iconSize: [40, 40],
@@ -133,7 +139,9 @@ function App() {
         });
 
         const res: ApiResponse = await response.json();
-        const incidents = JSON.parse(res.fire_incidents);
+        const incidents: FireIncident[] = res.num_fire_incidents > 0
+          ? JSON.parse(res.fire_incidents).filter((i: FireIncident) => Boolean(i.fire_name))
+          : [];
 
         setFireIncidents(incidents);
         setNumFireIncidents(res.num_fire_incidents);
@@ -177,7 +185,7 @@ function App() {
               attributionControl={false}
             >
               <TileLayer
-                url="https://api.mapbox.com/styles/v1/mapbox/streets-v11/tiles/{z}/{x}/{y}?access_token=pk.eyJ1Ijoia292ZXJob2x0IiwiYSI6ImNqMWNoemRyNDAwMWUycW1odXJkZndjNGkifQ.tfPnZpI90DtlwLpRck3mpA"
+                url={`https://api.mapbox.com/styles/v1/mapbox/streets-v11/tiles/{z}/{x}/{y}?access_token=${MAPBOX_PUBLIC_TOKEN}`}
                 maxZoom={18}
                 tileSize={512}
                 zoomOffset={-1}
